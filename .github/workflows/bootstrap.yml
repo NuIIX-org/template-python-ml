@@ -1,0 +1,96 @@
+name: Bootstrap Repository Standards
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force re-sync labels and milestones"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  check-bootstrap:
+    name: "Check Bootstrap State"
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check if starter milestones exist
+        id: check
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const force = '${{ github.event.inputs.force }}' === 'true';
+            if (force) {
+              core.setOutput('should_run', 'true');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const milestones = await github.rest.issues.listMilestones({
+              owner,
+              repo,
+              state: 'all',
+              per_page: 100,
+            });
+            const initialized = milestones.data.some((m) => m.title.startsWith('v0.1.0'));
+            core.setOutput('should_run', initialized ? 'false' : 'true');
+
+  sync-labels:
+    needs: check-bootstrap
+    if: needs.check-bootstrap.outputs.should_run == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: NuIIX/.github/.github/workflows/sync_labels.yml@main
+
+  init-milestones:
+    name: "Initialize Milestones & Repo Settings"
+    needs: [check-bootstrap, sync-labels]
+    if: needs.check-bootstrap.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create starter milestones
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const existing = await github.rest.issues.listMilestones({
+              owner, repo, state: 'all', per_page: 100,
+            });
+            const titles = new Set(existing.data.map((m) => m.title));
+            const desired = [
+              { title: 'v0.1.0 — Foundation & Architecture', description: 'Repository bootstrap, domain contracts, ADRs, and CI baseline' },
+              { title: 'v0.2.0 — Core MVP', description: 'Primary feature implementation and integration tests' },
+              { title: 'v1.0.0 — Production Release', description: 'Hardening, documentation, benchmarks, and release tag' },
+            ];
+            for (const ms of desired) {
+              if (!titles.has(ms.title)) {
+                await github.rest.issues.createMilestone({ owner, repo, ...ms });
+                console.log(`Created milestone: ${ms.title}`);
+              }
+            }
+
+      - name: Apply repository settings (when REPO_ADMIN_TOKEN is configured)
+        env:
+          ADMIN_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$ADMIN_TOKEN" ]; then
+            echo "### Bootstrap Notice" >> "$GITHUB_STEP_SUMMARY"
+            echo "Labels and milestones initialized. To also auto-configure squash-only merge, auto-delete branches, and main ruleset via CI, add a PAT secret named \`REPO_ADMIN_TOKEN\` (or run \`new-repo.ps1\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl -fsSL -X PATCH \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}" \
+            -d '{"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false,"delete_branch_on_merge":true,"has_wiki":false}' >/dev/null
+          echo "Repository merge and wiki settings updated." >> "$GITHUB_STEP_SUMMARY"
