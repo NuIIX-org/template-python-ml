@@ -112,20 +112,45 @@ jobs:
               except urllib.error.HTTPError as e:
                   return e.code, e.read().decode()
 
-          api("PATCH", f"/repos/{repo}", {
+          st_r, repo_info = api("GET", f"/repos/{repo}")
+          is_private = bool(repo_info.get("private", True)) if st_r == 200 and isinstance(repo_info, dict) else True
+
+          repo_patch = {
               "allow_squash_merge": True,
               "allow_merge_commit": False,
               "allow_rebase_merge": False,
               "delete_branch_on_merge": True,
+              "allow_auto_merge": True,
+              "allow_update_branch": True,
               "has_wiki": False,
-          })
+          }
+          if not is_private:
+              repo_patch["security_and_analysis"] = {
+                  "secret_scanning": {"status": "enabled"},
+                  "secret_scanning_push_protection": {"status": "enabled"},
+                  "dependabot_security_updates": {"status": "enabled"},
+              }
+          api("PATCH", f"/repos/{repo}", repo_patch)
+          api("PUT", f"/repos/{repo}/vulnerability-alerts")
+          api("PUT", f"/repos/{repo}/automated-security-fixes")
+          if not is_private:
+              api("PUT", f"/repos/{repo}/private-vulnerability-reporting")
           api("PUT", f"/repos/{repo}/actions/permissions/workflow", {
               "default_workflow_permissions": "read",
               "can_approve_pull_request_reviews": True,
           })
           api("PUT", f"/repos/{repo}/environments/staging", {})
-          st, _ = api("PUT", f"/repos/{repo}/environments/production", {"wait_timer": 5})
-          if st >= 400:
+          st, _ = api("PUT", f"/repos/{repo}/environments/production", {
+              "wait_timer": 5,
+              "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True},
+          })
+          if st < 400:
+              st_bp, bps = api("GET", f"/repos/{repo}/environments/production/deployment-branch-policies")
+              bp_set = {(p["name"], p["type"]) for p in bps.get("branch_policies", [])} if st_bp == 200 and isinstance(bps, dict) else set()
+              for name, ptype in [("main", "branch"), ("v*.*.*", "tag")]:
+                  if (name, ptype) not in bp_set:
+                      api("POST", f"/repos/{repo}/environments/production/deployment-branch-policies", {"name": name, "type": ptype})
+          else:
               api("PUT", f"/repos/{repo}/environments/production", {})
           st_al, existing = api("GET", f"/repos/{repo}/autolinks")
           seen = {x["key_prefix"] for x in existing} if st_al == 200 and isinstance(existing, list) else set()

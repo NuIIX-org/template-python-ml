@@ -1,6 +1,11 @@
 # <PROJECT_NAME>
 
-> Brief summary of what `<PROJECT_NAME>` solves, key metrics, and architecture.
+[![Python CI Quality Gate](https://github.com/NuIIX-org/template-python-ml/actions/workflows/ci.yml/badge.svg)](https://github.com/NuIIX-org/template-python-ml/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/NuIIX-org/template-python-ml/actions/workflows/codeql.yml/badge.svg)](https://github.com/NuIIX-org/template-python-ml/actions/workflows/codeql.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/NuIIX-org/template-python-ml)
+
+> Production Python 3.12+ ML & API service template built with `uv`, `Ruff`, `Mypy --strict`, `Pytest`, `Bandit`, `Gitleaks`, `CodeQL`, `GHCR`, and DevContainers.
 
 ---
 
@@ -20,6 +25,11 @@ uv run mypy --strict src tests
 uv run bandit -c pyproject.toml -r src
 uv run pytest --cov=src/project_pkg --cov-fail-under=85
 ```
+
+## Container & Environments
+
+- Multi-stage non-root [Dockerfile](Dockerfile) published to `ghcr.io` via [container.yml](.github/workflows/container.yml).
+- Deployments target `staging` (`main` / manual dispatch) and `production` (`v*.*.*` tags / manual dispatch).
 
 ## Documentation
 
