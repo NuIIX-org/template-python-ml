@@ -12,4 +12,4 @@ permissions:
 jobs:
   close-milestones:
     if: github.event.pull_request == null || github.event.pull_request.merged == true
-    uses: NuIIX/.github/.github/workflows/milestone_closer.yml@main
+    uses: NuIIX-org/.github/.github/workflows/milestone_closer.yml@main

@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   compliance:
-    uses: NuIIX/.github/.github/workflows/pr_compliance.yml@main
+    uses: NuIIX-org/.github/.github/workflows/pr_compliance.yml@main
