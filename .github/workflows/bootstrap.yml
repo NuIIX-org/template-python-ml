@@ -82,16 +82,60 @@ jobs:
       - name: Apply repository settings (when REPO_ADMIN_TOKEN is configured)
         env:
           ADMIN_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+          REPO_FULL_NAME: ${{ github.repository }}
         run: |
           if [ -z "$ADMIN_TOKEN" ]; then
             echo "### Bootstrap Notice" >> "$GITHUB_STEP_SUMMARY"
-            echo "Labels and milestones initialized. To also auto-configure squash-only merge, auto-delete branches, and main ruleset via CI, add a PAT secret named \`REPO_ADMIN_TOKEN\` (or run \`new-repo.ps1\`)." >> "$GITHUB_STEP_SUMMARY"
+            echo "Labels and milestones initialized. To also auto-configure squash-only merge, auto-delete branches, environments, autolinks, and main ruleset via CI, add a PAT secret named \`REPO_ADMIN_TOKEN\` (or run \`new-repo.ps1\`)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          curl -fsSL -X PATCH \
-            -H "Authorization: Bearer $ADMIN_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}" \
-            -d '{"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false,"delete_branch_on_merge":true,"has_wiki":false}' >/dev/null
-          curl -fsSL -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/permissions/workflow" -d '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":true}' >/dev/null
-          echo "Repository merge and wiki settings updated." >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          tok = os.environ["ADMIN_TOKEN"]
+          repo = os.environ["REPO_FULL_NAME"]
+          hdrs = {
+              "Authorization": f"Bearer {tok}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "NuIIX-Bootstrap",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "Content-Type": "application/json",
+          }
+
+          def api(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(f"https://api.github.com{path}", method=method, headers=hdrs, data=data)
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      txt = resp.read().decode()
+                      return resp.status, json.loads(txt) if txt else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          api("PATCH", f"/repos/{repo}", {
+              "allow_squash_merge": True,
+              "allow_merge_commit": False,
+              "allow_rebase_merge": False,
+              "delete_branch_on_merge": True,
+              "has_wiki": False,
+          })
+          api("PUT", f"/repos/{repo}/actions/permissions/workflow", {
+              "default_workflow_permissions": "read",
+              "can_approve_pull_request_reviews": True,
+          })
+          api("PUT", f"/repos/{repo}/environments/staging", {})
+          st, _ = api("PUT", f"/repos/{repo}/environments/production", {"wait_timer": 5})
+          if st >= 400:
+              api("PUT", f"/repos/{repo}/environments/production", {})
+          st_al, existing = api("GET", f"/repos/{repo}/autolinks")
+          seen = {x["key_prefix"] for x in existing} if st_al == 200 and isinstance(existing, list) else set()
+          for al in [
+              {"key_prefix": "ADR-", "url_template": f"https://github.com/{repo}/search?q=path%3Adocs%2Fadr+<num>&type=code", "is_alphanumeric": False},
+              {"key_prefix": "CVE-", "url_template": "https://nvd.nist.gov/vuln/detail/CVE-<num>", "is_alphanumeric": True},
+              {"key_prefix": "GHSA-", "url_template": "https://github.com/advisories/GHSA-<num>", "is_alphanumeric": True},
+              {"key_prefix": "CWE-", "url_template": "https://cwe.mitre.org/data/definitions/<num>.html", "is_alphanumeric": False},
+          ]:
+              if al["key_prefix"] not in seen:
+                  api("POST", f"/repos/{repo}/autolinks", al)
+          PY
+          echo "Repository merge, wiki, environments, and autolinks updated." >> "$GITHUB_STEP_SUMMARY"
