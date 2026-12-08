@@ -15,3 +15,5 @@ Follow [`AGENTS.md`](../AGENTS.md), [`CODE_STYLE.md`](../CODE_STYLE.md), [`RUFF.
 4. **Testing & Governance:**
    - Verify new behavior or bug fixes include `pytest` unit/regression tests maintaining `>= 85%` branch coverage.
    - Flag undocumented changes to public interfaces or invariants missing a `docs/adr/` entry.
+5. **BYOK & External Provider Model Sync:**
+   - Where BYOK or external providers are used, verify startup/pre-load logic queries every integrated provider to actualize available models dynamically (no hardcoded-only catalogs) and exposes the full model list per provider for user selection.
